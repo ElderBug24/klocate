@@ -11,6 +11,8 @@ include "klocate.inc"
 pagesize                   equ 4096              ; 4  Kib
 filebuf_size               equ (8 * pagesize)    ; 32 Kib
 max_threads                equ 64
+default_threads_count      equ 4
+thread_stack_size          equ (4 * pagesize)    ; 16 Kib
 list_mode_buffer_size      equ (1024 * pagesize) ; 4  Mib
 initial_nonreg_buffer_size equ (4 * pagesize)    ; 16 Kib
 max_recursion              equ (list_mode_buffer_size / 256)
@@ -33,6 +35,7 @@ expect_arg_any     equ 0
 expect_arg_pattern equ 1
 expect_arg_dbpath  equ 2
 expect_arg_depth   equ 3
+expect_arg_threads equ 4
 
 segment readable executable
 
@@ -113,6 +116,9 @@ segment readable executable
       cmp r13d, expect_arg_depth
       je .args_parse_depth
 
+      cmp r13d, expect_arg_threads
+      je .args_parse_threads
+
       cmp byte [rbx], _char_hyphen_minus
       jne .args_parse_query
 
@@ -184,6 +190,11 @@ segment readable executable
       cmp word [rbx], arg_list_short
       cmove rax, rdx
       mov qword [query], rax
+      je .args_parsing_loop
+
+      mov eax, expect_arg_threads
+      cmp word [rbx], arg_threads_short
+      cmove r13d, eax
       je .args_parsing_loop
 
       mov eax, expect_arg_depth
@@ -327,6 +338,15 @@ segment readable executable
       jz .args_parsing_loop
 
       mov rsi, rbx
+      mov rdi, arg_threads
+      mov ecx, arg_threads_len
+      repe cmpsb
+      mov eax, expect_arg_threads
+      test ecx, ecx
+      cmovz r13d, eax
+      jz .args_parsing_loop
+
+      mov rsi, rbx
       mov rdi, arg_depth
       mov ecx, arg_depth_len
       repe cmpsb
@@ -398,6 +418,21 @@ segment readable executable
       inc rbx
 
       mov qword [max_rec], rbx
+
+      jmp .args_parsing_loop
+
+    .args_parse_threads:
+
+      mov r13d, expect_arg_any
+
+      call .args_parse_uint
+
+      test rbx, rbx
+      jz exit_failure_threads_range
+      cmp rbx, max_threads
+      ja exit_failure_threads_range
+
+      mov qword [threads_count], rbx
 
       jmp .args_parsing_loop
 
@@ -949,6 +984,18 @@ segment readable executable
       dec edi ; 1 = STDERR_FILENO - 1
       syscall
 
+    exit_failure_threads_range:
+
+      mov eax, __NR_write
+      mov edi, STDERR_FILENO
+      mov rsi, msg_err_threads_range
+      mov edx, msg_err_threads_range_len
+      syscall
+
+      mov eax, __NR_exit_group
+      dec edi ; ! = STDERR_FILENO - 1
+      syscall
+
     list:
 
       xor r15, r15
@@ -1143,12 +1190,16 @@ segment readable
   msg_err_corrupted_db  db        "Corrupted Database"
   char_lf db _char_lf
   msg_err_corrupted_db_len  = $ - msg_err_corrupted_db
-  msg_err_parse_1      db         "Failed to parse '"
+  msg_err_parse_1       db        "Failed to parse '"
   msg_err_parse_1_len = $ - msg_err_parse_1
-  msg_err_parse_2      db                           "'", _char_lf
+  msg_err_parse_2       db                          "'", _char_lf
   msg_err_parse_2_len = $ - msg_err_parse_2
-  msg_err_missing_op_1 db         "Missing required argument to option '"
+  msg_err_missing_op_1  db        "Missing required argument to option '"
   msg_err_missing_op_1_len = $ - msg_err_missing_op_1
+  msg_err_threads_range db        "Thread count out of range (1-"
+                        db_uint                                  max_threads
+                        db                                                 ")", _char_lf
+  msg_err_threads_range_len = $ - msg_err_threads_range
   label msg_err_missing_op_2 byte at msg_err_parse_2
   msg_err_missing_op_2_len = msg_err_parse_2_len
 
@@ -1171,6 +1222,7 @@ segment readable
   arg_pattern_short = "P"
   arg_depth_short = "m"
   arg_list_short = "l"
+  arg_threads_short = "j"
   arg_null_short = "0"
   arg_help_short = "h"
   arg_usage_short = "?"
@@ -1196,6 +1248,8 @@ segment readable
   arg_pattern_len = $ - arg_pattern
   arg_list db "list", _char_nul
   arg_list_len = $ - arg_list
+  arg_threads db "threads", _char_nul
+  arg_threads_len = $ - arg_threads
   arg_depth db "depth", _char_nul
   arg_depth_len = $ - arg_depth
   arg_newline db "newline", _char_nul
@@ -1224,6 +1278,8 @@ segment readable
   db "  -H, --ignore-hidden           ignore hidden files and directories", _char_lf
   db "  -P, --pattern PATTERN         use PATTERN for matching", _char_lf
   db "  -l, --list                    list all files without filtering", _char_lf
+  db "  -j, --jobs COUNT              set the amount of threads to use", _char_lf
+  db "      --threads COUNT", _char_lf
   db "  -m, --depth DEPTH             limit the search depth to DEPTH", _char_lf
   db "  -n, --newline                 delimit matches by newline", _char_lf
   db "  -0, --null                    delimit matches by NUL", _char_lf
@@ -1239,6 +1295,7 @@ segment readable
 segment readable writeable
 
   default_path_in_db_holder dq default_path_in_db
+  threads_count dq default_threads_count
 
   max_rec dq max_recursion
 
