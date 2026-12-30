@@ -1073,13 +1073,12 @@ segment readable executable
         mov edx, ebx
         cmp byte [r13 + 20], _char_nul
         sete cl
-        and bl, cl
+        test bl, cl
+        jnz .ent_loop_skip
 
         cmp word [r13 + 20], _char_full_stop ; ".\0"
         sete cl
-        and dl, cl
-
-        or bl, dl
+        test cl, dl
         jnz .ent_loop_skip
 
         lea rsi, [r13 + 19]
