@@ -1,4 +1,6 @@
 
+include "offsets.inc"
+
 ; filebuf structure:
 ;   ptr rq 1
 ;   len rq 1
