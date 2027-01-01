@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-# map2sym.py  <listing.txt>  -> syms.s
 import re, sys
 
+if len(sys.argv) < 3:
+    sys.exit("Error: Missing input / output files argument")
+
 BASE      = 0x400000
-CODE_END  = 0x406000          # below this = code, above = data
+CODE_END  = 0x406000
 rx = re.compile(r'^(\S+): 0x([0-9A-Fa-f]+), defined in (.*)$')
 
-syms = []                      # (addr, name, file, line)
-for l in open(sys.argv[1]):
+syms = []
+for l in open(sys.argv[2]):
     m = rx.match(l.strip())
     if not m: continue
     name, addr, where = m.group(1), int(m.group(2), 16), m.group(3)
-    if addr < BASE: continue                       # constants, not addresses
-    loc = re.search(r'([\w./-]+)\[(\d+)\]', where) # first = innermost real source
+    if addr < BASE: continue
+    loc = re.search(r'([\w./-]+)\[(\d+)\]', where)
     f, ln = (loc.group(1), int(loc.group(2))) if loc else (None, 0)
-    name = re.sub(r'[^A-Za-z0-9_.$]', '_', name)   # '?' etc. are not valid in gas
+    name = re.sub(r'[^A-Za-z0-9_.$]', '_', name)
     syms.append((addr, name, f, ln))
 
 syms.sort()
@@ -38,5 +40,5 @@ while i < len(syms):
             files[f] = len(files) + 1
             out.insert(1, f'.file {files[f]} "{f}"')
         out.append(f'.loc {files[f]} {ln}')
-    out.append('nop')          # 1 byte so the .loc has something to attach to
-open('syms.s', 'w').write('\n'.join(out) + '\n')
+    out.append('nop')
+open(sys.argv[1], 'w').write('\n'.join(out) + '\n')

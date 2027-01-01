@@ -13,9 +13,9 @@ filebuf_size               equ (8 * pagesize)    ; 32 Kib
 max_threads                equ 64
 default_threads_count      equ 4
 thread_stack_size          equ (4 * pagesize)    ; 16 Kib
-list_mode_buffer_size      equ (1024 * pagesize) ; 4  Mib
+path_buffer_size           equ (1024 * pagesize) ; 4  Mib
 initial_nonreg_buffer_size equ (4 * pagesize)    ; 16 Kib
-max_recursion              equ (list_mode_buffer_size / 256)
+max_recursion              equ (path_buffer_size / 256)
 
 _feature_bit_file          equ 8
 _feature_bit_dir           equ 9
@@ -447,6 +447,7 @@ segment readable executable
 
         movzx eax, byte [rsi]
         inc rsi
+        assert (_char_nul = 0)
         test al, al
         jz .parse_depth_loop_end
         cmp al, '0'
@@ -535,7 +536,7 @@ segment readable executable
 
     mov eax, __NR_mmap
     xor edi, edi
-    mov esi, (filebuf_size + list_mode_buffer_size)
+    mov esi, (filebuf_size + path_buffer_size)
     mov edx, (PROT_READ or PROT_WRITE)
     mov r10d, (MAP_PRIVATE or MAP_ANONYMOUS or MAP_UNINITIALIZED)
     mov r8, -1
@@ -598,6 +599,7 @@ segment readable executable
 
       mov byte [rbp], r14b
 
+      assert (_char_nul = 0)
       test ah, ah
       jz exit_failure_corrupted_db
 
@@ -1005,7 +1007,7 @@ segment readable executable
 
       mov eax, __NR_mmap
       xor edi, edi
-      mov esi, (filebuf_size + list_mode_buffer_size)
+      imul rsi, qword [threads_count], (filebuf_size + path_buffer_size + thread_stack_size)
       mov edx, (PROT_READ or PROT_WRITE)
       mov r10d, (MAP_PRIVATE or MAP_ANONYMOUS or MAP_UNINITIALIZED)
       mov r8, -1
@@ -1286,7 +1288,7 @@ segment readable
   db "  -h, --help                    print help information", _char_lf
   db "  -?, --usage", _char_lf
   db _char_lf
-  db "the default database is '", klocate_default_path_db, "', or the environment variable '", klocat_env_klocate_db_path_id, "', if set", _char_lf
+  db "the default database is '", klocate_default_path_db, "', or the environment variable '", klocate_env_klocate_db_path_id, "', if set", _char_lf
   db "the default maximum search depth is "
   db_uint max_recursion
   db _char_lf

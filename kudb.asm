@@ -61,6 +61,7 @@ segment readable executable
 
       movzx eax, byte [rsi]
       inc rsi
+      assert (_char_nul = 0)
       test al, al
       jz .parse_loop_end
 
@@ -234,10 +235,10 @@ segment readable executable
       mov qword [rsi], r13
 
       ; TODO: remove CLONE_FILES
-      ; and request that each thread map their file and share ptr
+      ; and request that each thread maps their tmp file and share the ptr
       ; instead of mapping in the last thread
       mov eax, __NR_clone
-      mov edi, (CLONE_FILES or CLONE_FS or CLONE_THREAD or CLONE_SIGHAND or CLONE_VM)
+      mov edi, (CLONE_FILES or CLONE_FS or CLONE_SIGHAND or CLONE_THREAD or CLONE_SYSVSEM or CLONE_VM)
       syscall
 
       cmp rax, -4096
@@ -1285,17 +1286,15 @@ segment readable executable
 
 segment readable
 
-  timeout dq 0
-          dq 0500000
+  timeout dq 0, 0500000
 
   msg_error             db "error"
   msg_error_len = $ - msg_error
   msg_sep               db      ": "
   msg_sep_len = $ - msg_sep
   msg_err_too_many_args db        "Too many arguments"
-  char_lf db _char_lf
+  char_lf               db                           _char_lf
   msg_err_too_many_args_len = $ - msg_err_too_many_args
-
   msg_err_too_many_threads db "Too many threads (max: "
                                               db_uint max_threads
                                                              db ")", _char_lf
@@ -1312,7 +1311,7 @@ segment readable
   end if
   char_nul db 2 dup _char_nul
 
-  env_klocate_db_path_id db klocat_env_klocate_db_path_id, "="
+  env_klocate_db_path_id db klocate_env_klocate_db_path_id, _char_equals_sign
   env_klocate_db_path_id_len = $ - env_klocate_db_path_id
 
 segment readable writeable
@@ -1329,7 +1328,6 @@ segment readable writeable
   sqes_base   rq 1
   batch_count rd 1
   retry_n     rd 1
-  retry_ud    rq 256
 
   out_db_fd rq 1
   ring_fd   rq 1
@@ -1337,8 +1335,9 @@ segment readable writeable
   filebufs  rq (max_threads * 4) ; 32 bytes padded
   tfoffsets rq (max_threads * 4) ; 32 bytes padded
 
-  pipe_fds rd 2
-
   scratch rb (max_threads * scratch_size)
+
   label ring_params byte at scratch
+  label retry_ud    byte at scratch + 128
+  assert (max_threads * scratch_size >= 128 + 8 * ring_entries)
 
