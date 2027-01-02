@@ -33,28 +33,110 @@ action_dispatch equ 1
 action_end      equ 2
 
 ; TODO: add option to ignore hidden files and folders
+; TODO: add ignores through args, after parsing env
 
-segment readable executable
+segment readable writeable executable
 
   start:
 
-    mov rcx, qword [rsp]
+    mov rbp, rsp
+
+    mov rax, qword [rsp]
+
+    lea r8, [rsp + 8 * rax + 16]
+
+    .env_loop:
+
+      mov rbx, qword [r8]
+      test rbx, rbx
+      jz .env_loop_end
+
+      mov rsi, rbx
+      mov rdi, env_klocate_db_path_id
+      mov rcx, env_klocate_db_path_id_len
+      repe cmpsb
+
+      je .env_loop_eq_klocate_db_path_id
+
+      mov rsi, rbx
+      mov rdi, env_klocate_ignore_id
+      mov rcx, env_klocate_ignore_id_len
+      repe cmpsb
+
+      je .env_loop_eq_klocate_ignore_id
+
+      .env_loop_continue:
+
+      add r8, 8
+      jmp .env_loop
+
+    .env_loop_eq_klocate_db_path_id:
+
+      mov qword [path_out_db], rsi
+
+      jmp .env_loop_continue
+
+    .env_loop_eq_klocate_ignore_id:
+
+      xor r9, r9
+
+      .loop:
+
+        sub rsp, 8
+        push rsi
+        mov rdi, rsi
+
+        .char_loop:
+
+          lodsb
+          cmp al, _char_colon
+          je .end
+          test al, al
+          jz .end_nul
+
+          jmp .char_loop
+
+        .end:
+
+          lea rcx, [rsi - 1]
+          sub rcx, rdi
+          mov qword [rsp + 8], rcx
+          sub rsp, 8
+          push rsi
+          mov rdi, rsi
+          inc r9
+          jmp .char_loop
+
+        .end_nul:
+
+          lea rcx, [rsi - 1]
+          sub rcx, rdi
+          mov qword [rsp + 8], rcx
+          inc r9
+          shl r9, 4
+          mov qword [walker.ignore_count], r9
+          mov qword [walker.ignore_data], rsp
+          jmp .env_loop_continue
+
+    .env_loop_end:
+
+    mov rcx, qword [rbp]
     cmp rcx, 2
     jb .args_parsing_end
 
-    mov rax, qword [rsp + 16]
+    mov rax, qword [rbp + 16]
     mov qword [path_root_dir], rax
 
     je .args_parsing_end
 
-    mov rbx, qword [rsp + 24]
+    mov rbx, qword [rbp + 24]
     mov qword [path_out_db], rbx
 
     cmp rcx, 4
     jb .args_parsing_end
     ja exit_failure_too_many_args
 
-    mov rsi, qword [rsp + 32]
+    mov rsi, qword [rbp + 32]
     xor ebx, ebx
 
     .parse_loop:
@@ -78,34 +160,6 @@ segment readable executable
     mov qword [threads_count], rbx
 
     .args_parsing_end:
-
-    mov rax, qword [rsp]
-
-    lea r8, [rsp + 8 * rax + 16]
-
-    .env_loop:
-
-      mov rbx, qword [r8]
-      test rbx, rbx
-      jz .env_loop_end
-
-      mov rsi, rbx
-      mov rdi, env_klocate_db_path_id
-      mov rcx, env_klocate_db_path_id_len
-      repe cmpsb
-
-      jne .env_loop_not_equal
-
-      mov qword [path_out_db], rsi
-
-      jmp .env_loop_end
-
-      .env_loop_not_equal:
-
-      add r8, 8
-      jmp .env_loop
-
-    .env_loop_end:
 
     cmp qword [path_out_db], default_path_out_db
     jne .different_path_out
@@ -832,8 +886,7 @@ segment readable executable
 
         .loop:
 
-          xor ecx, ecx
-          dec rcx
+          mov rcx, -1
           repne scasb
 
           dec rbx
@@ -1067,8 +1120,6 @@ segment readable executable
 
       .ent_loop:
 
-        ; TODO: dynamic filter list (jit compiled ?)
-
         cmp byte [r13 + 19], _char_full_stop
         sete bl
         mov edx, ebx
@@ -1081,6 +1132,29 @@ segment readable executable
         sete cl
         test cl, dl
         jnz .ent_loop_skip
+
+        mov r8, qword [.ignore_count]
+        mov rdx, qword [.ignore_data]
+
+        .ignore_match_loop:
+
+          sub r8, 16
+          js .ignore_match_loop_end
+
+          lea rsi, [r13 + 19]
+          mov rdi, qword [rdx + r8]
+          mov rcx, qword [rdx + r8 + 8]
+          test rcx, rcx
+          repe cmpsb
+          jne .ignore_match_loop
+          cmp byte [rsi], _char_nul
+          je .ent_loop_skip
+          jmp .ignore_match_loop
+
+        .ignore_count dq 0
+        .ignore_data rq 1
+
+        .ignore_match_loop_end:
 
         lea rsi, [r13 + 19]
 
@@ -1313,6 +1387,8 @@ segment readable
 
   env_klocate_db_path_id db klocate_env_klocate_db_path_id, _char_equals_sign
   env_klocate_db_path_id_len = $ - env_klocate_db_path_id
+  env_klocate_ignore_id db klocate_env_klocate_ignore_id, _char_equals_sign
+  env_klocate_ignore_id_len = $ - env_klocate_ignore_id
 
 segment readable writeable
 

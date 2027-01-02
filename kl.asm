@@ -58,16 +58,19 @@ segment readable executable
       mov rcx, env_klocate_db_path_id_len
       repe cmpsb
 
-      jne .env_loop_not_equal
+      je .env_loop_eq_klocate_db_path_id
 
-      mov qword [default_path_in_db_holder], rsi
-
-      jmp .env_loop_end
-
-      .env_loop_not_equal:
+      .env_loop_continue:
 
       add r9, 8
       jmp .env_loop
+
+    .env_loop_eq_klocate_db_path_id:
+
+      mov qword [default_path_in_db_holder], rsi
+
+      jmp .env_loop_end ; only a single variable
+      ; jmp .env_loop_continue
 
     .env_loop_end:
 
@@ -388,8 +391,7 @@ segment readable executable
 
       xor eax, eax
       mov rdi, rbx
-      xor ecx, ecx
-      dec rcx
+      mov rcx, -1
       repne scasb
       not rcx
       dec rcx
@@ -721,8 +723,7 @@ segment readable executable
       .query_skip_dir_loop:
 
         mov eax, _char_solidus
-        xor ecx, ecx
-        dec rcx
+        mov rcx, -1
 
         repne scasb
 
@@ -863,8 +864,7 @@ segment readable executable
 
         .loop:
 
-          xor ecx, ecx
-          dec rcx
+          mov rcx, -1
           repne scasb
 
           dec rbx
@@ -1151,8 +1151,7 @@ segment readable executable
         .skip_dir_loop:
 
           mov eax, _char_solidus
-          xor ecx, ecx
-          dec rcx
+          mov rcx, -1
 
           repne scasb
 
